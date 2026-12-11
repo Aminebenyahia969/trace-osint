@@ -1,0 +1,207 @@
+// TRACE data model.
+// An Investigation is a named target; each execution is a Run.
+// A Run stores one result per module, optional active verification,
+// and the asset graph (Intelligence Map) derived from its findings.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../generated/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TargetType {
+  DOMAIN
+  IP
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ModuleType {
+  DNS
+  IP
+  WHOIS
+  SSL
+  SUBDOMAINS
+  TECHNOLOGIES
+}
+
+enum ModuleStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  ERROR
+  CANCELLED
+  SKIPPED
+}
+
+enum AssetType {
+  DOMAIN
+  SUBDOMAIN
+  IP
+  HOSTNAME
+  NETWORK
+  NAMESERVER
+  MAIL
+  TECHNOLOGY
+  CERTIFICATE
+  REGISTRAR
+}
+
+model Investigation {
+  id         String            @id @default(uuid()) @db.Uuid
+  name       String            @db.VarChar(120)
+  target     String            @db.VarChar(253)
+  targetType TargetType
+  // Owner. Nullable only for investigations created before accounts
+  // existed; every new investigation is created with an owner.
+  ownerId    String?           @db.Uuid
+  owner      User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  runs       InvestigationRun[]
+  mapLayout  MapLayout?
+
+  @@index([target])
+  @@index([updatedAt])
+  @@index([ownerId, updatedAt])
+}
+
+model InvestigationRun {
+  id              String              @id @default(uuid()) @db.Uuid
+  investigationId String              @db.Uuid
+  investigation   Investigation       @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  status          RunStatus           @default(QUEUED)
+  error           String?
+  createdAt       DateTime            @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  modules         ModuleResult[]
+  verification    VerificationRun?
+  assets          Asset[]
+  relationships   Relationship[]
+
+  @@index([investigationId, createdAt])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model ModuleResult {
+  id         String           @id @default(uuid()) @db.Uuid
+  runId      String           @db.Uuid
+  run        InvestigationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  module     ModuleType
+  status     ModuleStatus     @default(PENDING)
+  data       Json?
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@unique([runId, module])
+}
+
+model VerificationRun {
+  id            String           @id @default(uuid()) @db.Uuid
+  runId         String           @unique @db.Uuid
+  run           InvestigationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  status        RunStatus        @default(RUNNING)
+  total         Int
+  truncatedFrom Int?
+  active        Int              @default(0)
+  unreachable   Int              @default(0)
+  unknown       Int              @default(0)
+  results       Json             @default("[]")
+  error         String?
+  startedAt     DateTime         @default(now())
+  finishedAt    DateTime?
+}
+
+model Asset {
+  id       String           @id @default(uuid()) @db.Uuid
+  runId    String           @db.Uuid
+  run      InvestigationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  type     AssetType
+  value    String           @db.VarChar(512)
+  label    String           @db.VarChar(512)
+  details  Json             @default("[]")
+  status   String?          @db.VarChar(32)
+  isRoot   Boolean          @default(false)
+  outgoing Relationship[]   @relation("RelationshipSource")
+  incoming Relationship[]   @relation("RelationshipTarget")
+
+  @@unique([runId, type, value])
+  @@index([type, value])
+}
+
+model Relationship {
+  id       String           @id @default(uuid()) @db.Uuid
+  runId    String           @db.Uuid
+  run      InvestigationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  sourceId String           @db.Uuid
+  source   Asset            @relation("RelationshipSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  targetId String           @db.Uuid
+  target   Asset            @relation("RelationshipTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  label    String           @db.VarChar(64)
+
+  @@unique([runId, sourceId, targetId, label])
+}
+
+// Node positions saved from the Intelligence Map, keyed "TYPE:value".
+model MapLayout {
+  id              String        @id @default(uuid()) @db.Uuid
+  investigationId String        @unique @db.Uuid
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  positions       Json          @default("{}")
+  updatedAt       DateTime      @updatedAt
+}
+
+// ---------------- AUTHENTICATION ----------------
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique @db.VarChar(254) // stored lower-case
+  name         String     @db.VarChar(80)
+  passwordHash String     @db.VarChar(255)         // Argon2id PHC string
+  role         UserRole   @default(USER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  lastLoginAt  DateTime?
+  sessions     Session[]
+  investigations Investigation[]
+}
+
+// Server-side session. Only a SHA-256 hash of the cookie token is stored.
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  tokenHash  String   @unique @db.Char(64)
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+  userAgent  String?  @db.VarChar(200)
+
+  @@index([userId])
+  @@index([expiresAt])
+}

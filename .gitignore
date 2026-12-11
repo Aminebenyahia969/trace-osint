@@ -1,0 +1,56 @@
+# ------------------------------------------------------------
+# Secrets: never commit environment files or backups of them.
+# Only the documented example (server/.env.example) is tracked.
+# ------------------------------------------------------------
+.env
+.env.*
+*.env
+!.env.example
+*.bak
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependencies and generated code
+node_modules/
+server/generated/
+
+# Build output
+dist/
+dist-ssr/
+build/
+coverage/
+*.tsbuildinfo
+
+# Logs and temporary files
+logs/
+*.log
+npm-debug.log*
+tmp/
+temp/
+*.tmp
+
+# Database dumps and backups (migrations in server/prisma/migrations are tracked)
+*.dump
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+backups/
+
+# Exported investigation data (PDF reports, CSV/JSON exports)
+*.pdf
+exports/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.swp
+*.suo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local tooling
+.claude/
